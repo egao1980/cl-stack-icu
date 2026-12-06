@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Load package + grovel (runs cffi-grovel) and copy processed Lisp into grovel/<os>-<arch>/.
 # Usage: ./scripts/stage-grovel.sh cl-stack-icu
-# Expects .cl-repository/ checkout beside this repo when run from publish CI
-# (optional for local-dev — Quicklisp cffi-grovel is enough).
+# Client tree: $CL_REPOSITORY_DEST (setup-lisp / setup-client), else .cl-repository/
+# beside this repo (optional for local-dev — Quicklisp cffi-grovel is enough).
+# The whole tree: the client needs its bundled deps (ironclad).
+# CL_REPOSITORY_CLIENT_DIR is only the cl-oci dir in client 0.27.77+.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,15 +61,20 @@ msys_path() {
   fi
 }
 LISP_ROOT="$(lisp_path "$ROOT")"
+CLIENT_TREE="${CL_REPOSITORY_DEST:-$ROOT/.cl-repository}"
+case "$CLIENT_TREE" in
+  [A-Za-z]:*|/*) ;;
+  *) CLIENT_TREE="$ROOT/$CLIENT_TREE" ;;
+esac
 
 # ASDF splits CL_SOURCE_REGISTRY on ';' on Windows (':' would split D:).
 # Prefer setup-client's GITHUB_ENV registry when present.
 if command -v cygpath >/dev/null 2>&1; then
   if [[ -z "${CL_SOURCE_REGISTRY:-}" ]]; then
-    export CL_SOURCE_REGISTRY="$(lisp_path "$ROOT")//;$(lisp_path "$ROOT")/.cl-repository//;"
+    export CL_SOURCE_REGISTRY="$(lisp_path "$ROOT")//;$(lisp_path "$CLIENT_TREE")//;"
   fi
 else
-  export CL_SOURCE_REGISTRY="$(msys_path "$ROOT")//:$(msys_path "$ROOT")/.cl-repository//:${CL_SOURCE_REGISTRY:-}"
+  export CL_SOURCE_REGISTRY="$(msys_path "$ROOT")//:$(msys_path "$CLIENT_TREE")//:${CL_SOURCE_REGISTRY:-}"
 fi
 
 STAGE_LISP="$(mktemp "${TMPDIR:-/tmp}/stage-grovel.XXXXXX")"

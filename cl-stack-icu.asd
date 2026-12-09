@@ -8,7 +8,7 @@
 (defsystem "cl-stack-icu"
   :version "79.1.2"
   :description "ICU4C native overlays + CFFI (+ MF2 C++ shim) for cl-stack unicode/i18n/l10n"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :defsystem-depends-on ("cffi-grovel" (:version "asdf-native" "0.3.0"))
   :depends-on ("cffi")

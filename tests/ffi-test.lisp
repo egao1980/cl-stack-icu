@@ -9,6 +9,18 @@
 (deftest grovel-major-matches-soname
   (ok (= u-icu-version-major-num +icu-soname-major+)))
 
+(deftest ecl-calls-go-through-a-cached-pointer
+  ;; #20: CFFI on ECL (dffi) looks a DEFCFUN's symbol up by name on every
+  ;; call (~44 us); a cached pointer costs ~0.1 us.
+  (let ((expansion (macroexpand-1 '(cl-stack-icu::defcfun-icu ("u_charType" char-type-probe)
+                                    :int8 (c :int32)))))
+    #+ecl
+    (ok (not (eq (first expansion) 'cffi:defcfun)) "ECL: no DEFCFUN")
+    #-ecl
+    (ok (eq (first expansion) 'cffi:defcfun) "other Lisps: DEFCFUN"))
+  (ok (= (u-char-type (char-code #\A)) (u-char-type (char-code #\B)))
+      "calls still answer"))
+
 (deftest zero-error-is-success
   (ok (u-success-p (foreign-enum-value 'u-error-code :zero-error)))
   (ok (u-failure-p (foreign-enum-value 'u-error-code :illegal-argument-error))))

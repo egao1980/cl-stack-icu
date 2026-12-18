@@ -2,9 +2,29 @@
 
 ;;; ICU ships versioned C entry points by default (u_strlen_79). Bind via major.
 
+(defun icu-symbol-pointer (c-symbol)
+  "Address of the ICU entry point C-SYMBOL; ICU-ERROR when it is not loaded."
+  (or (foreign-symbol-pointer c-symbol)
+      (error 'icu-error :code nil
+                        :message (format nil "entry point ~A not found" c-symbol))))
+
 (defmacro defcfun-icu ((c-name lisp-name) return-type &body args)
-  `(defcfun (,(format nil "~A_~D" c-name +icu-soname-major+) ,lisp-name)
-       ,return-type ,@args))
+  "DEFCFUN for the versioned ICU entry point C-NAME_<major>. On ECL (CFFI's
+dffi method looks a DEFCFUN's symbol up by name on every call, #20) a DEFUN
+that calls through a pointer looked up once, on first use."
+  (let ((c-symbol (format nil "~A_~D" c-name +icu-soname-major+)))
+    #-ecl
+    `(defcfun (,c-symbol ,lisp-name) ,return-type ,@args)
+    #+ecl
+    (let ((cell (gensym "CELL")))
+      `(defun ,lisp-name ,(mapcar #'first args)
+         (let ((,cell (load-time-value (list nil))))
+           (cffi:foreign-funcall-pointer
+            (or (car ,cell)
+                (setf (car ,cell) (icu-symbol-pointer ,c-symbol)))
+            ()
+            ,@(loop for (name type) in args append (list type name))
+            ,return-type))))))
 
 (define-condition icu-error (error)
   ((code :initarg :code :reader icu-error-code)

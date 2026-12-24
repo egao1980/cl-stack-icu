@@ -81,7 +81,7 @@
                 :files (("grovel/windows-amd64/grovel.cffi.lisp" . "grovel.cffi.lisp")))))))))
 
 (defsystem "cl-stack-icu/tests"
-  :depends-on ("cl-stack-icu" "rove")
+  :depends-on ("cl-stack-icu" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
   :serial t
   :components ((:file "package")

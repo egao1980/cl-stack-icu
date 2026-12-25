@@ -47,50 +47,40 @@
 (defun mf2-format-message (pattern args &key (locale "en") (max-bytes 4096))
   "Format MF2 PATTERN (UTF-8 string) with ARGS alist ((name . value)…).
 VALUE is string, double-float, or integer. Returns UTF-8 Lisp string."
-  (with-foreign-object (err :int)
-    (setf (mem-ref err :int) (foreign-enum-value 'u-error-code :zero-error))
-    (with-foreign-string ((pat pat-size) pattern)
-      ;; The shim takes UTF-8 byte counts; PAT-SIZE counts the terminator.
-      (let ((fmt (mf2-open locale pat (1- pat-size) err)))
-        (check-icu (mem-ref err :int) "mf2-open")
-        (unwind-protect
-             (let ((a (mf2-args-open)))
-               (when (null-pointer-p a)
-                 (error 'icu-error :code -1 :message "mf2-args-open failed"))
-               (unwind-protect
-                    (progn
-                      (dolist (pair args)
-                        (destructuring-bind (name . value) pair
-                          (setf (mem-ref err :int)
-                                (foreign-enum-value 'u-error-code :zero-error))
-                          (let ((n (if (stringp name) name (string-downcase (string name)))))
-                            (etypecase value
-                              (string
-                               (with-foreign-string ((v v-size) value)
-                                 (mf2-args-set-string a n v (1- v-size) err)))
-                              (float
-                               (mf2-args-set-double a n (float value 1d0) err))
-                              (integer
-                               (mf2-args-set-int64 a n value err))))
-                          (check-icu (mem-ref err :int) "mf2-args-set")))
-                      (setf (mem-ref err :int)
-                            (foreign-enum-value 'u-error-code :zero-error))
-                      (with-foreign-pointer (buf max-bytes)
-                        (let ((n (mf2-format fmt a buf max-bytes err)))
-                          (when (= (mem-ref err :int)
-                                   (foreign-enum-value 'u-error-code :buffer-overflow-error))
-                            (let ((need (+ n 1)))
-                              (with-foreign-pointer (buf2 need)
-                                (setf (mem-ref err :int)
-                                      (foreign-enum-value 'u-error-code :zero-error))
-                                (setf n (mf2-format fmt a buf2 need err))
+  (let ((fmt (with-foreign-string ((pat pat-size) pattern)
+               ;; The shim takes UTF-8 byte counts; PAT-SIZE counts the terminator.
+               (with-icu-error (err "mf2-open")
+                 (mf2-open locale pat (1- pat-size) err)))))
+    (unwind-protect
+         (let ((a (mf2-args-open)))
+           (when (null-pointer-p a)
+             (error 'icu-error :code -1 :message "mf2-args-open failed"))
+           (unwind-protect
+                (progn
+                  (dolist (pair args)
+                    (destructuring-bind (name . value) pair
+                      (let ((key (if (stringp name) name (string-downcase (string name)))))
+                        (with-icu-error (err "mf2-args-set")
+                          (etypecase value
+                            (string
+                             (with-foreign-string ((v v-size) value)
+                               (mf2-args-set-string a key v (1- v-size) err)))
+                            (float
+                             (mf2-args-set-double a key (float value 1d0) err))
+                            (integer
+                             (mf2-args-set-int64 a key value err)))))))
+                  (with-icu-error (err "mf2-format")
+                    (with-foreign-pointer (buf max-bytes)
+                      (let ((n (mf2-format fmt a buf max-bytes err)))
+                        (%check-size-probe err "mf2-format")
+                        (if (<= n max-bytes)
+                            (foreign-string-to-lisp buf :count n)
+                            (with-foreign-pointer (buf2 (1+ n))
+                              (let ((n2 (mf2-format fmt a buf2 (1+ n) err)))
                                 (check-icu (mem-ref err :int) "mf2-format")
-                                (return-from mf2-format-message
-                                  (foreign-string-to-lisp buf2 :count n)))))
-                          (check-icu (mem-ref err :int) "mf2-format")
-                          (foreign-string-to-lisp buf :count n))))
-                 (mf2-args-close a)))
-          (mf2-close fmt))))))
+                                (foreign-string-to-lisp buf2 :count n2))))))))
+             (mf2-args-close a)))
+      (mf2-close fmt))))
 
 ;;; The libraries were loaded by the .asd's :native-library components.
 (eval-when (:load-toplevel :execute)

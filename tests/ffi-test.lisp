@@ -37,6 +37,48 @@
                    when (logtest #x808 (foreign-enum-value 'uidna-error key))
                      collect key)))))
 
+(deftest with-uchars-converts-to-utf-16
+  ;; #25: the UChar buffer helpers the ICU backends shared as copies.
+  (with-uchars (src n "Žluť")
+    (ok (= 4 n))
+    (ok (string= "Žluť" (u-chars-to-lisp src n))))
+  (with-uchars (src n (string (code-char #x1F600)))
+    (ok (= 2 n) "a supplementary character is two UChars"))
+  (ok (= 0 (call-with-uchars "" (lambda (src n) (declare (ignore src)) n)))))
+
+(deftest with-icu-error-checks-the-slot
+  (ok (eq :done (with-icu-error (err "probe")
+                  (ok (u-success-p (mem-ref err :int)) "starts zeroed")
+                  :done)))
+  (ok (signals (with-icu-error (err "probe")
+                 (setf (mem-ref err :int)
+                       (foreign-enum-value 'u-error-code :illegal-argument-error)))
+               'icu-error))
+  (ok (search "probe"
+              (handler-case
+                  (with-icu-error (err "probe")
+                    (setf (mem-ref err :int)
+                          (foreign-enum-value 'u-error-code :illegal-argument-error)))
+                (icu-error (c) (icu-error-message c))))))
+
+(deftest call-with-uchar-output-sizes-then-fills
+  (flet ((lower (string)
+           (with-uchars (src n string)
+             (call-with-uchar-output
+              (lambda (dest capacity err)
+                (u-str-to-lower dest capacity src n "" err))
+              "u-str-to-lower"))))
+    (ok (string= "žluťoučký kůň" (lower "ŽLUŤOUČKÝ KŮŇ")))
+    (ok (string= "" (lower "")))
+    (ok (string= (make-string 300 :initial-element #\a)
+                 (lower (make-string 300 :initial-element #\A)))))
+  (ok (signals (call-with-uchar-output
+                (lambda (dest capacity err)
+                  (u-str-to-lower dest capacity (null-pointer) 5 "" err))
+                "u-str-to-lower")
+               'icu-error)
+      "a failure on the size call is signalled"))
+
 (deftest uchar-basics
   (ok (plusp (u-has-binary-property
               #x0041
@@ -142,6 +184,15 @@
     (ok (string= (isolated "Příliš žluťoučký " "Ada" "!")
                  (mf2-format-message "Příliš žluťoučký {$name}!"
                                      '(("name" . "Ada")))))))
+
+(deftest mf2-small-buffer-and-errors
+  (ok (string= (mf2-format-message "Zdravím, {$name}!" '(("name" . "Ada")))
+               (mf2-format-message "Zdravím, {$name}!" '(("name" . "Ada"))
+                                   :max-bytes 4))
+      "output past MAX-BYTES is fetched again")
+  (ok (signals (mf2-format-message "Hello {$name" '(("name" . "Ada")))
+               'icu-error)
+      "syntax error"))
 
 (deftest char-name-latin-capital-a
   (with-foreign-object (err :int)

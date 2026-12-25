@@ -191,7 +191,11 @@
            #:u-list-formatter-type
            #:u-list-formatter-width
            #:u-res-type
-           #:uidna-error))
+           #:uidna-error
+           #:with-icu-error
+           #:call-with-uchars
+           #:with-uchars
+           #:call-with-uchar-output))
 (in-package #:cl-stack-icu)
 
 ;;; Must match ICU major in package :version / sonames (icudt79.dll, libicuuc.so.79, …).

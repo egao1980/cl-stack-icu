@@ -49,12 +49,14 @@
 VALUE is string, double-float, or integer. Returns UTF-8 Lisp string."
   (with-foreign-object (err :int)
     (setf (mem-ref err :int) (foreign-enum-value 'u-error-code :zero-error))
-    (with-foreign-string (pat pattern)
-      (let ((fmt (mf2-open locale pat (length pattern) err)))
+    (with-foreign-string ((pat pat-size) pattern)
+      ;; The shim takes UTF-8 byte counts; PAT-SIZE counts the terminator.
+      (let ((fmt (mf2-open locale pat (1- pat-size) err)))
         (check-icu (mem-ref err :int) "mf2-open")
         (unwind-protect
              (let ((a (mf2-args-open)))
-               (unless a (error 'icu-error :code -1 :message "mf2-args-open failed"))
+               (when (null-pointer-p a)
+                 (error 'icu-error :code -1 :message "mf2-args-open failed"))
                (unwind-protect
                     (progn
                       (dolist (pair args)
@@ -64,8 +66,8 @@ VALUE is string, double-float, or integer. Returns UTF-8 Lisp string."
                           (let ((n (if (stringp name) name (string-downcase (string name)))))
                             (etypecase value
                               (string
-                               (with-foreign-string (v value)
-                                 (mf2-args-set-string a n v (length value) err)))
+                               (with-foreign-string ((v v-size) value)
+                                 (mf2-args-set-string a n v (1- v-size) err)))
                               (float
                                (mf2-args-set-double a n (float value 1d0) err))
                               (integer

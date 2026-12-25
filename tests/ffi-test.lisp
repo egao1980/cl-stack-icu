@@ -130,6 +130,19 @@
     (ok (search "Ada" out))
     (ok (search "Hello" out))))
 
+(deftest mf2-non-ascii
+  ;; #24: the shim takes UTF-8 byte counts, not character counts.
+  ;; MF2 wraps each placeholder in FSI ... PDI (bidi isolation).
+  (flet ((isolated (before name after)
+           (format nil "~A~C~A~C~A" before (code-char #x2068) name (code-char #x2069) after)))
+    (ok (string= (isolated "Hello " "Žofie Dvořák" "!")
+                 (mf2-format-message "Hello {$name}!" '(("name" . "Žofie Dvořák")))))
+    (ok (string= (isolated "Zdravím, " "Ada" "!")
+                 (mf2-format-message "Zdravím, {$name}!" '(("name" . "Ada")))))
+    (ok (string= (isolated "Příliš žluťoučký " "Ada" "!")
+                 (mf2-format-message "Příliš žluťoučký {$name}!"
+                                     '(("name" . "Ada")))))))
+
 (deftest char-name-latin-capital-a
   (with-foreign-object (err :int)
     (setf (mem-ref err :int) (foreign-enum-value 'u-error-code :zero-error))

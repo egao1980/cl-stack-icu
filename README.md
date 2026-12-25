@@ -23,6 +23,20 @@ Package version tracks upstream ICU (`79.1` → `79.1.0`, tag `v79.1.0`). The th
 
 No `load-icu` / `ensure-*` — libs load at ASDF load time.
 
+Call helpers for backends (79.1.4+):
+
+```lisp
+(cl-stack-icu:with-uchars (src n "ŽLUŤ")          ; Lisp string → temporary UChar*
+  (cl-stack-icu:call-with-uchar-output            ; size, allocate, fill, check
+   (lambda (dest capacity err)
+     (cl-stack-icu:u-str-to-lower dest capacity src n "" err))
+   "u-str-to-lower"))                             ; => "žluť"
+(cl-stack-icu:with-icu-error (err "ucol-open")    ; zeroed UErrorCode*, checked after
+  (cl-stack-icu:ucol-open "cs" err))
+```
+
+`uidna-error` (cenum) names the `UIDNA_ERROR_*` bits of `UIDNAInfo.errors`.
+
 With [cl-repository](https://github.com/egao1980/cl-repository) overlays, natives + grovel cache install without a C toolchain. Local-dev:
 
 ```bash

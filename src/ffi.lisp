@@ -36,7 +36,7 @@ that calls through a pointer looked up once, on first use."
 
 (defun u-success-p (code)
   "U_SUCCESS — code <= U_ZERO_ERROR (warnings are success)."
-  (<= code (foreign-enum-value 'u-error-code :zero-error)))
+  (<= code (load-time-value (foreign-enum-value 'u-error-code :zero-error))))
 
 (defun u-failure-p (code)
   (not (u-success-p code)))
@@ -97,25 +97,68 @@ that calls through a pointer looked up once, on first use."
   (src-length :int32)
   (p-error-code :pointer))
 
+(defmacro with-icu-error ((err &optional (op "icu")) &body body)
+  "Bind ERR to a foreign UErrorCode set to U_ZERO_ERROR and run BODY; then
+CHECK-ICU the slot, naming OP. Returns BODY's values."
+  `(with-foreign-object (,err :int)
+     (setf (mem-ref ,err :int) (load-time-value (foreign-enum-value 'u-error-code :zero-error)))
+     (multiple-value-prog1 (progn ,@body)
+       (check-icu (mem-ref ,err :int) ,op))))
+
+(defun %check-size-probe (err op)
+  "After a call with no output buffer: clear U_BUFFER_OVERFLOW_ERROR in ERR,
+signal any other failure."
+  (if (= (mem-ref err :int) (load-time-value (foreign-enum-value 'u-error-code :buffer-overflow-error)))
+      (setf (mem-ref err :int) (load-time-value (foreign-enum-value 'u-error-code :zero-error)))
+      (check-icu (mem-ref err :int) op)))
+
 (defun u-chars-to-lisp (pointer uchar-count)
   "Convert ICU UChar* of UCHAR-COUNT code units to a Lisp string.
 ICU lengths are in UChars; CFFI :utf-16 :count is octets — do not pass
 UCHAR-COUNT directly to FOREIGN-STRING-TO-LISP."
-  (when (or (null pointer) (null-pointer-p pointer) (minusp uchar-count))
+  (when (or (null pointer) (null-pointer-p pointer) (not (plusp uchar-count)))
     (return-from u-chars-to-lisp ""))
-  (when (zerop uchar-count)
-    (return-from u-chars-to-lisp ""))
-  (with-foreign-objects ((err :int)
-                         (needed :int32))
-    (setf (mem-ref err :int) (foreign-enum-value 'u-error-code :zero-error))
-    ;; Probe UTF-8 length.
-    (u-str-to-utf8 (null-pointer) 0 needed pointer uchar-count err)
-    (let ((cap (max 1 (+ (mem-ref needed :int32) 1))))
-      (setf (mem-ref err :int) (foreign-enum-value 'u-error-code :zero-error))
-      (with-foreign-pointer (utf8 cap)
-        (u-str-to-utf8 utf8 cap needed pointer uchar-count err)
-        (check-icu (mem-ref err :int) "u-str-to-utf8")
-        (foreign-string-to-lisp utf8 :count (mem-ref needed :int32))))))
+  (with-foreign-object (needed :int32)
+    (with-icu-error (err "u-str-to-utf8")
+      (u-str-to-utf8 (null-pointer) 0 needed pointer uchar-count err)
+      (%check-size-probe err "u-str-to-utf8")
+      (let ((capacity (1+ (mem-ref needed :int32))))
+        (with-foreign-pointer (utf8 capacity)
+          (u-str-to-utf8 utf8 capacity needed pointer uchar-count err)
+          (check-icu (mem-ref err :int) "u-str-to-utf8")
+          (foreign-string-to-lisp utf8 :count (mem-ref needed :int32)))))))
+
+(defun call-with-uchars (string fn)
+  "Call FN with (pointer uchar-count): STRING as a temporary UChar buffer."
+  (with-foreign-string (utf8 (string string) :encoding :utf-8)
+    (with-foreign-object (needed :int32)
+      (with-icu-error (err "u-str-from-utf8")
+        (u-str-from-utf8 (null-pointer) 0 needed utf8 -1 err)
+        (%check-size-probe err "u-str-from-utf8")
+        (let ((capacity (1+ (mem-ref needed :int32))))
+          (with-foreign-pointer (buf (* (foreign-type-size 'u-char) capacity))
+            (u-str-from-utf8 buf capacity needed utf8 -1 err)
+            (check-icu (mem-ref err :int) "u-str-from-utf8")
+            (funcall fn buf (mem-ref needed :int32))))))))
+
+(defmacro with-uchars ((pointer length string) &body body)
+  "Run BODY with POINTER bound to STRING as a temporary UChar buffer and
+LENGTH to its count of UChars."
+  `(call-with-uchars ,string (lambda (,pointer ,length) ,@body)))
+
+(defun call-with-uchar-output (fn &optional (op "icu"))
+  "Size-then-fill for an ICU call with UChar output. FN takes (dest capacity
+err) and returns the output length in UChars: it is called once with a null
+DEST to learn the size, then with a buffer of that size. Returns the output
+as a Lisp string; a failure signals ICU-ERROR naming OP."
+  (with-icu-error (err op)
+    (let ((needed (funcall fn (null-pointer) 0 err)))
+      (%check-size-probe err op)
+      (let ((capacity (1+ (max needed 0))))
+        (with-foreign-pointer (dest (* (foreign-type-size 'u-char) capacity))
+          (let ((length (funcall fn dest capacity err)))
+            (check-icu (mem-ref err :int) op)
+            (u-chars-to-lisp dest length)))))))
 
 ;;; --- uchar --------------------------------------------------------------------
 

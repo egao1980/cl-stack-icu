@@ -30,10 +30,14 @@ Call helpers for backends (79.1.4+):
   (cl-stack-icu:call-with-uchar-output            ; size, allocate, fill, check
    (lambda (dest capacity err)
      (cl-stack-icu:u-str-to-lower dest capacity src n "" err))
-   "u-str-to-lower"))                             ; => "žluť"
+   "u-str-to-lower"                               ; => "žluť"
+   (1+ n)))                                       ; optional size guess: one ICU call
+(cl-stack-icu:foreign-uchars "text")              ; => pointer, count (FOREIGN-FREE it)
 (cl-stack-icu:with-icu-error (err "ucol-open")    ; zeroed UErrorCode*, checked after
   (cl-stack-icu:ucol-open "cs" err))
 ```
+
+UTF-16 goes in as written from the characters (79.1.5+): NUL and lone surrogates reach ICU unchanged.
 
 `uidna-error` (cenum) names the `UIDNA_ERROR_*` bits of `UIDNAInfo.errors`.
 

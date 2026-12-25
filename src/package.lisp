@@ -195,7 +195,8 @@
            #:with-icu-error
            #:call-with-uchars
            #:with-uchars
-           #:call-with-uchar-output))
+           #:call-with-uchar-output
+           #:foreign-uchars))
 (in-package #:cl-stack-icu)
 
 ;;; Must match ICU major in package :version / sonames (icudt79.dll, libicuuc.so.79, …).

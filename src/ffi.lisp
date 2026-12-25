@@ -128,37 +128,88 @@ UCHAR-COUNT directly to FOREIGN-STRING-TO-LISP."
           (check-icu (mem-ref err :int) "u-str-to-utf8")
           (foreign-string-to-lisp utf8 :count (mem-ref needed :int32)))))))
 
+(defun %uchar-count (string)
+  "UTF-16 length of STRING: two UChars for a character above U+FFFF."
+  (declare (string string) (optimize speed))
+  (let ((count (length string)))
+    (declare (fixnum count))
+    (loop for char across string
+          when (> (char-code char) #xFFFF) do (incf count))
+    count))
+
+(defun %write-uchars (string pointer)
+  "Write STRING at POINTER as UTF-16 code units from its characters and a 0
+UChar after them. NUL and lone surrogate characters are written as they are."
+  (declare (string string) (optimize speed))
+  (let ((offset 0))
+    (declare (fixnum offset))
+    (flet ((unit (value)
+             (setf (mem-aref pointer :uint16 offset) value)
+             (incf offset)))
+      (declare (inline unit))
+      (loop for char across string
+            for code of-type (integer 0 #x10FFFF) = (char-code char)
+            do (if (> code #xFFFF)
+                   (let ((bits (- code #x10000)))
+                     (unit (+ #xD800 (ash bits -10)))
+                     (unit (+ #xDC00 (logand bits #x3FF))))
+                   (unit code)))
+      (unit 0))))
+
+(defun foreign-uchars (string)
+  "STRING as a UChar buffer the caller keeps and frees with FOREIGN-FREE:
+(values pointer uchar-count). The UTF-16 is written from the characters, so a
+NUL or a lone surrogate reaches ICU as it is; a 0 UChar follows the text."
+  (let* ((string (string string))
+         (count (%uchar-count string))
+         (pointer (foreign-alloc 'u-char :count (1+ count))))
+    (%write-uchars string pointer)
+    (values pointer count)))
+
 (defun call-with-uchars (string fn)
-  "Call FN with (pointer uchar-count): STRING as a temporary UChar buffer."
-  (with-foreign-string (utf8 (string string) :encoding :utf-8)
-    (with-foreign-object (needed :int32)
-      (with-icu-error (err "u-str-from-utf8")
-        (u-str-from-utf8 (null-pointer) 0 needed utf8 -1 err)
-        (%check-size-probe err "u-str-from-utf8")
-        (let ((capacity (1+ (mem-ref needed :int32))))
-          (with-foreign-pointer (buf (* (foreign-type-size 'u-char) capacity))
-            (u-str-from-utf8 buf capacity needed utf8 -1 err)
-            (check-icu (mem-ref err :int) "u-str-from-utf8")
-            (funcall fn buf (mem-ref needed :int32))))))))
+  "Call FN with (pointer uchar-count): STRING as a temporary UChar buffer.
+The UTF-16 is written from the characters, so a NUL or a lone surrogate
+reaches ICU as it is; a 0 UChar follows the text."
+  (let* ((string (string string))
+         (count (%uchar-count string)))
+    (with-foreign-pointer (buf (* (foreign-type-size 'u-char) (1+ count)))
+      (%write-uchars string buf)
+      (funcall fn buf count))))
 
 (defmacro with-uchars ((pointer length string) &body body)
   "Run BODY with POINTER bound to STRING as a temporary UChar buffer and
 LENGTH to its count of UChars."
   `(call-with-uchars ,string (lambda (,pointer ,length) ,@body)))
 
-(defun call-with-uchar-output (fn &optional (op "icu"))
+(defun call-with-uchar-output (fn &optional (op "icu") capacity)
   "Size-then-fill for an ICU call with UChar output. FN takes (dest capacity
-err) and returns the output length in UChars: it is called once with a null
-DEST to learn the size, then with a buffer of that size. Returns the output
-as a Lisp string; a failure signals ICU-ERROR naming OP."
+err) and returns the output length in UChars. Without CAPACITY it is called
+once with a null DEST to learn the size, then with a buffer of that size. A
+CAPACITY is a guess: the first call gets a buffer of that many UChars, and only
+an output that does not fit costs a second call at the size ICU answered.
+Returns the output as a Lisp string; a failure signals ICU-ERROR naming OP."
   (with-icu-error (err op)
-    (let ((needed (funcall fn (null-pointer) 0 err)))
-      (%check-size-probe err op)
-      (let ((capacity (1+ (max needed 0))))
-        (with-foreign-pointer (dest (* (foreign-type-size 'u-char) capacity))
-          (let ((length (funcall fn dest capacity err)))
-            (check-icu (mem-ref err :int) op)
-            (u-chars-to-lisp dest length)))))))
+    (flet ((call-into (capacity)
+             (with-foreign-pointer (dest (* (foreign-type-size 'u-char) (1+ capacity)))
+               (let ((length (funcall fn dest capacity err)))
+                 (if (= (mem-ref err :int)
+                        (load-time-value (foreign-enum-value 'u-error-code
+                                                             :buffer-overflow-error)))
+                     (values nil length)
+                     (progn
+                       (check-icu (mem-ref err :int) op)
+                       (values (u-chars-to-lisp dest length) length)))))))
+      (multiple-value-bind (output needed)
+          (if capacity
+              (call-into capacity)
+              (values nil (funcall fn (null-pointer) 0 err)))
+        (or output
+            (progn
+              (%check-size-probe err op)
+              (let ((output (call-into (1+ (max needed 0)))))
+                ;; The size ICU answered fits, or the overflow is signalled.
+                (check-icu (mem-ref err :int) op)
+                output)))))))
 
 ;;; --- uchar --------------------------------------------------------------------
 

@@ -6,7 +6,7 @@
     nil)
 
 (defsystem "cl-stack-icu"
-  :version "79.1.4"
+  :version "79.1.5"
   :description "ICU4C native overlays + CFFI (+ MF2 C++ shim) for cl-stack unicode/i18n/l10n"
   :author "Nikolai Matiushev"
   :license "MIT"

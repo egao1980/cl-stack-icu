@@ -190,7 +190,8 @@
            #:u-plural-type
            #:u-list-formatter-type
            #:u-list-formatter-width
-           #:u-res-type))
+           #:u-res-type
+           #:uidna-error))
 (in-package #:cl-stack-icu)
 
 ;;; Must match ICU major in package :version / sonames (icudt79.dll, libicuuc.so.79, …).

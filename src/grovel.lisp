@@ -70,6 +70,26 @@
   ((:nontransitional-to-ascii "UIDNA_NONTRANSITIONAL_TO_ASCII"))
   ((:nontransitional-to-unicode "UIDNA_NONTRANSITIONAL_TO_UNICODE")))
 
+;;; UIDNA_ERROR_* bits of UIDNAInfo.errors, one bit per keyword (anonymous
+;;; enum, so cenum: bitfield and constant only see #defines). ICU reports
+;;; UTS #46 errors there, not in the UErrorCode.
+(cenum (uidna-error)
+       ((:empty-label "UIDNA_ERROR_EMPTY_LABEL"))
+       ((:label-too-long "UIDNA_ERROR_LABEL_TOO_LONG"))
+       ((:domain-name-too-long "UIDNA_ERROR_DOMAIN_NAME_TOO_LONG"))
+       ((:leading-hyphen "UIDNA_ERROR_LEADING_HYPHEN"))
+       ((:trailing-hyphen "UIDNA_ERROR_TRAILING_HYPHEN"))
+       ((:hyphen-3-4 "UIDNA_ERROR_HYPHEN_3_4"))
+       ((:leading-combining-mark "UIDNA_ERROR_LEADING_COMBINING_MARK"))
+       ((:disallowed "UIDNA_ERROR_DISALLOWED"))
+       ((:punycode "UIDNA_ERROR_PUNYCODE"))
+       ((:label-has-dot "UIDNA_ERROR_LABEL_HAS_DOT"))
+       ((:invalid-ace-label "UIDNA_ERROR_INVALID_ACE_LABEL"))
+       ((:bidi "UIDNA_ERROR_BIDI"))
+       ((:contextj "UIDNA_ERROR_CONTEXTJ"))
+       ((:contexto-punctuation "UIDNA_ERROR_CONTEXTO_PUNCTUATION"))
+       ((:contexto-digits "UIDNA_ERROR_CONTEXTO_DIGITS")))
+
 (cenum (u-error-code)
   ((:using-fallback-warning "U_USING_FALLBACK_WARNING"))
   ((:error-warning-start "U_ERROR_WARNING_START"))

@@ -25,6 +25,18 @@
   (ok (u-success-p (foreign-enum-value 'u-error-code :zero-error)))
   (ok (u-failure-p (foreign-enum-value 'u-error-code :illegal-argument-error))))
 
+(deftest uidna-error-bits
+  ;; #19: UIDNAInfo.errors bits, as in unicode/uidna.h.
+  (ok (= 1 (foreign-enum-value 'uidna-error :empty-label)))
+  (ok (= #x80 (foreign-enum-value 'uidna-error :disallowed)))
+  (ok (= #x4000 (foreign-enum-value 'uidna-error :contexto-digits)))
+  (ok (= 15 (length (foreign-enum-keyword-list 'uidna-error))))
+  (ok (null (set-exclusive-or
+             '(:leading-hyphen :bidi)
+             (loop for key in (foreign-enum-keyword-list 'uidna-error)
+                   when (logtest #x808 (foreign-enum-value 'uidna-error key))
+                     collect key)))))
+
 (deftest uchar-basics
   (ok (plusp (u-has-binary-property
               #x0041

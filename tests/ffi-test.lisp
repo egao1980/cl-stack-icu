@@ -43,6 +43,7 @@
     (ok (= 4 n))
     (ok (string= "Žluť" (u-chars-to-lisp src n))))
   (with-uchars (src n (string (code-char #x1F600)))
+    (declare (ignore src))
     (ok (= 2 n) "a supplementary character is two UChars"))
   (ok (= 0 (call-with-uchars "" (lambda (src n) (declare (ignore src)) n)))))
 

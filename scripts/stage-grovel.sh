@@ -100,6 +100,12 @@ cat >"$STAGE_LISP" <<EOF
 (unless (asdf:find-system "cffi-grovel" nil)
   (ql:quickload "cffi-grovel" :silent t))
 (asdf:load-system "cffi-grovel")
+;; The checkout's .asd wins over any other copy ASDF can find (the cl-repo
+;; store holds the published version after the CI install phase).
+(push (lambda (name)
+        (when (string= (asdf:primary-system-name name) "${SYS}")
+          #p"${LISP_ROOT}/${SYS}.asd"))
+      asdf:*system-definition-search-functions*)
 (asdf:load-asd #p"${LISP_ROOT}/${SYS}.asd")
 (let* ((sys (asdf:find-system "${SYS}" nil))
        (pkg (and sys (asdf:find-component sys "package")))
@@ -107,6 +113,12 @@ cat >"$STAGE_LISP" <<EOF
                             (asdf:find-component sys "grovel-cached")))))
   (unless (and pkg grovel)
     (error "missing package/grovel components in ~A" "${SYS}"))
+  ;; A copy elsewhere (the cl-repo store) has its own grovel-cache/:
+  ;; nothing would be grovelled (cl-stack-icu#23).
+  (unless (uiop:subpathp (asdf:system-source-directory sys)
+                         (uiop:ensure-directory-pathname #p"${LISP_ROOT}/"))
+    (error "~A found at ~A, not in the checkout ${LISP_ROOT}"
+           "${SYS}" (asdf:system-source-directory sys)))
   (asdf:operate 'asdf:load-op pkg)
   (asdf:operate 'asdf:load-op grovel))
 (format t "GROVEL-STAGED~%")

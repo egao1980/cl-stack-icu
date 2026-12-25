@@ -47,6 +47,28 @@
     (ok (= 2 n) "a supplementary character is two UChars"))
   (ok (= 0 (call-with-uchars "" (lambda (src n) (declare (ignore src)) n)))))
 
+(deftest call-with-uchars-keeps-every-character
+  ;; #28: UTF-16 is written from the characters, so NUL does not end the text
+  ;; and a lone surrogate reaches ICU as it is.
+  (flet ((units (string)
+           (call-with-uchars string
+                             (lambda (src n)
+                               (loop for i below n collect (mem-aref src :uint16 i))))))
+    (ok (equal '(97 0 98) (units (format nil "a~Cb" (code-char 0)))))
+    (ok (equal '(#xD800) (units (string (code-char #xD800)))))
+    (ok (equal '(#xD83D #xDE00 97) (units (format nil "~Ca" (code-char #x1F600))))))
+  (ok (= 0 (call-with-uchars "ab" (lambda (src n) (mem-aref src :uint16 n))))
+      "the buffer ends in a 0 UChar"))
+
+(deftest foreign-uchars-is-a-kept-buffer
+  (multiple-value-bind (pointer n) (foreign-uchars (format nil "a~C~C" (code-char 0) (code-char #x1F600)))
+    (unwind-protect
+         (progn
+           (ok (= 4 n))
+           (ok (equal '(97 0 #xD83D #xDE00 0)
+                      (loop for i to n collect (mem-aref pointer :uint16 i)))))
+      (foreign-free pointer))))
+
 (deftest with-icu-error-checks-the-slot
   (ok (eq :done (with-icu-error (err "probe")
                   (ok (u-success-p (mem-ref err :int)) "starts zeroed")
@@ -79,6 +101,33 @@
                 "u-str-to-lower")
                'icu-error)
       "a failure on the size call is signalled"))
+
+(deftest call-with-uchar-output-capacity-guess
+  ;; #28: with a CAPACITY that fits, one ICU call and no size call.
+  (flet ((lower (string capacity)
+           (let ((calls 0))
+             (with-uchars (src n string)
+               (values (call-with-uchar-output
+                        (lambda (dest capacity err)
+                          (incf calls)
+                          (u-str-to-lower dest capacity src n "" err))
+                        "u-str-to-lower"
+                        capacity)
+                       calls)))))
+    (multiple-value-bind (out calls) (lower "ŽLUŤ" 16)
+      (ok (string= "žluť" out))
+      (ok (= 1 calls) "one call when the guess fits"))
+    (multiple-value-bind (out calls) (lower (make-string 300 :initial-element #\A) 8)
+      (ok (string= (make-string 300 :initial-element #\a) out))
+      (ok (= 2 calls) "too small a guess: one more call at the size ICU answered"))
+    (multiple-value-bind (out calls) (lower "ab" 2)
+      (ok (string= "ab" out) "output exactly the guess (no room for the 0)")
+      (ok (<= calls 2))))
+  (ok (signals (call-with-uchar-output
+                (lambda (dest capacity err)
+                  (u-str-to-lower dest capacity (null-pointer) 5 "" err))
+                "u-str-to-lower" 16)
+               'icu-error)))
 
 (deftest uchar-basics
   (ok (plusp (u-has-binary-property
